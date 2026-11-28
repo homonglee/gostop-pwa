@@ -118,6 +118,7 @@ export function App() {
   const [showUserGuide, setShowUserGuide] = useState<boolean>(false);
   const [editingNickname, setEditingNickname] = useState<boolean>(false);
   const [matchTimeLeftMs, setMatchTimeLeftMs] = useState<number>(MATCH_TIME_LIMIT_MS);
+  const [screenMode, setScreenMode] = useState<'playing' | 'lobby'>('playing');
 
   const isFirstNicknameSetup = economy.nickname.trim().length === 0;
   const isNicknameModalOpen = isFirstNicknameSetup || editingNickname;
@@ -149,6 +150,7 @@ export function App() {
 
   const startNewGame = useCallback(
     (count: PlayerCount, starterIndex = 0, nagariMult = 1) => {
+      setScreenMode('playing');
       setPlayerCount(count);
       setRoundSummary(null);
       setRoundId((r) => r + 1);
@@ -156,6 +158,11 @@ export function App() {
     },
     [economy.nickname]
   );
+
+  // 라운드 종료 후 대기실(로비) 화면으로 나가기
+  const exitToLobby = useCallback(() => {
+    setScreenMode('lobby');
+  }, []);
 
   // 닉네임 확정/변경 시 저장하고 현재 진행 중인 판에도 즉시 반영
   const handleConfirmNickname = useCallback(
@@ -531,8 +538,14 @@ export function App() {
               </span>
             )}
             <span style={{ fontSize: 13, color: '#D1FAE5' }}>
-              목표: <strong>{game.targetScore}점</strong> | 남은 더미: <strong>{game.deck.length}장</strong> | 선:{' '}
-              <strong>{game.players[game.startingTurnIndex]?.name}</strong>
+              {screenMode === 'playing' ? (
+                <>
+                  목표: <strong>{game.targetScore}점</strong> | 남은 더미: <strong>{game.deck.length}장</strong> | 선:{' '}
+                  <strong>{game.players[game.startingTurnIndex]?.name}</strong>
+                </>
+              ) : (
+                <>대기실 · 2인/3인 모드를 선택해 새 판을 시작하세요</>
+              )}
             </span>
           </div>
 
@@ -787,7 +800,9 @@ export function App() {
         </div>
       </header>
 
-      <section
+      {screenMode === 'playing' ? (
+        <>
+          <section
         style={{
           display: 'grid',
           gridTemplateColumns: `repeat(${opponents.length}, minmax(0, 1fr))`,
@@ -1150,7 +1165,10 @@ export function App() {
             )}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button onClick={startNextRound} style={primaryBtnStyle}>
-                {game.winnerId ? '다음 판 치기 (승자가 선)' : '다음 판 치기 (나가리 2배)'}
+                {game.winnerId ? '계속 하기 (승자가 선)' : '계속 하기 (나가리 2배)'}
+              </button>
+              <button onClick={exitToLobby} style={secondaryBtnStyle}>
+                나가기
               </button>
               {needsVolunteerMission && !economy.volunteerReadyForRecharge && (
                 <button onClick={() => setShowVolunteerModal(true)} style={secondaryBtnStyle}>
@@ -1294,6 +1312,133 @@ export function App() {
           </div>
         </div>
       </footer>
+        </>
+      ) : (
+        <main
+          style={{
+            flex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px 0',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#0F3828',
+              border: '2px solid #F7CC48',
+              borderRadius: 16,
+              padding: '28px 26px',
+              maxWidth: 520,
+              width: '100%',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 16,
+              boxShadow: '0 16px 40px rgba(0, 0, 0, 0.35)',
+            }}
+          >
+            <div>
+              <h2 style={{ margin: '0 0 6px 0', color: '#F7CC48', fontSize: 22 }}>
+                용담 고스톱 대기실
+              </h2>
+              <p style={{ margin: 0, fontSize: 13, color: '#D1FAE5' }}>
+                보유 머니와 등급, 봉사 기록은 자동 저장됩니다. 원할 때 다시 대국을 시작하세요.
+              </p>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: 'rgba(10, 41, 29, 0.85)',
+                border: '1px solid #4C8E72',
+                borderRadius: 10,
+                padding: '12px 14px',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 8,
+                fontSize: 13,
+                textAlign: 'left',
+              }}
+            >
+              <div>
+                <span style={{ color: '#A7F3D0' }}>닉네임: </span>
+                <strong>{human.name}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#A7F3D0' }}>현재 등급: </span>
+                <strong style={{ color: currentGrade.color }}>{currentGrade.name}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#A7F3D0' }}>보유 머니: </span>
+                <strong style={{ color: '#F7CC48' }}>{formatWon(economy.money)}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#A7F3D0' }}>적립 보험: </span>
+                <strong>{formatWon(savedInsuranceTotal)}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#A7F3D0' }}>내공: </span>
+                <strong>{economy.naegong.toLocaleString()}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#A7F3D0' }}>누적 전적: </span>
+                <strong>
+                  {economy.wins}승 {economy.losses}패
+                </strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              {([2, 3] as PlayerCount[]).map((cnt) => (
+                <button
+                  key={`lobby-mode-${cnt}`}
+                  onClick={() => setPlayerCount(cnt)}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: 8,
+                    border: playerCount === cnt ? '2px solid #F7CC48' : '1px solid #4C8E72',
+                    backgroundColor: playerCount === cnt ? '#174E38' : '#0A291D',
+                    color: playerCount === cnt ? '#F7CC48' : '#D1FAE5',
+                    fontWeight: 700,
+                    fontSize: 13,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {cnt === 2 ? '2인 맞고 (목표 7점)' : '3인 고스톱 (목표 3점)'}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button onClick={() => startNewGame(playerCount, 0, 1)} style={primaryBtnStyle}>
+                새 판 시작하기
+              </button>
+              {needsVolunteerMission && !economy.volunteerReadyForRecharge && (
+                <button onClick={() => setShowVolunteerModal(true)} style={secondaryBtnStyle}>
+                  봉사하기 미션 진행
+                </button>
+              )}
+              {canFreeRecharge && (
+                <button onClick={handleFreeRecharge} style={primaryBtnStyle}>
+                  오링 무료충전 (+{formatWon(FREE_RECHARGE_AMOUNT)})
+                </button>
+              )}
+              <a
+                href="https://homong-app.com/"
+                target="_top"
+                style={{
+                  ...secondaryBtnStyle,
+                  textDecoration: 'none',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                }}
+              >
+                아카이브 홈으로
+              </a>
+            </div>
+          </div>
+        </main>
+      )}
       {showGallery && <CardGalleryModal onClose={() => setShowGallery(false)} />}
       {showGuide && <ScoreGuideModal onClose={() => setShowGuide(false)} />}
       {showGradeModal && (
