@@ -44,6 +44,7 @@ interface RoundEconomySummary {
 
 const STORAGE_KEY = 'offline_gostop_economy_v1';
 const LEGACY_KEY = 'offline_gostop_record_v1';
+const NICKNAME_STORAGE_KEY = 'yongdam_gostop_nickname_v1'; // 닉네임 영구 보관 전용 키
 const MATCH_TIME_LIMIT_MS = 10000; // 패 선택 제한 시간 (10초)
 
 function getPlayerNames(count: PlayerCount, nickname: string): string[] {
@@ -52,12 +53,30 @@ function getPlayerNames(count: PlayerCount, nickname: string): string[] {
 }
 
 function loadInitialEconomy(): PlayerEconomy {
+  let fallbackNickname = '';
+  try {
+    fallbackNickname = (localStorage.getItem(NICKNAME_STORAGE_KEY) || '').trim();
+  } catch {
+    // 저장소 읽기 실패 시 무시
+  }
+
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
+      const resolvedNickname =
+        typeof parsed.nickname === 'string' && parsed.nickname.trim()
+          ? parsed.nickname.trim()
+          : fallbackNickname;
+      if (resolvedNickname && resolvedNickname !== fallbackNickname) {
+        try {
+          localStorage.setItem(NICKNAME_STORAGE_KEY, resolvedNickname);
+        } catch {
+          // 저장소 쓰기 오류 무시
+        }
+      }
       return {
-        nickname: typeof parsed.nickname === 'string' ? parsed.nickname.trim() : '',
+        nickname: resolvedNickname,
         wins: Number(parsed.wins) || 0,
         losses: Number(parsed.losses) || 0,
         totalPoints: Number(parsed.totalPoints) || 0,
@@ -72,8 +91,12 @@ function loadInitialEconomy(): PlayerEconomy {
     const legacy = localStorage.getItem(LEGACY_KEY);
     if (legacy) {
       const parsed = JSON.parse(legacy);
+      const legacyNickname =
+        typeof parsed.nickname === 'string' && parsed.nickname.trim()
+          ? parsed.nickname.trim()
+          : fallbackNickname;
       return {
-        nickname: '',
+        nickname: legacyNickname,
         wins: Number(parsed.wins) || 0,
         losses: 0,
         totalPoints: Number(parsed.totalPoints) || 0,
@@ -89,7 +112,7 @@ function loadInitialEconomy(): PlayerEconomy {
     // 저장소 읽기 실패 시 기본값 사용
   }
   return {
-    nickname: '',
+    nickname: fallbackNickname,
     wins: 0,
     losses: 0,
     totalPoints: 0,
@@ -167,16 +190,22 @@ export function App() {
   // 닉네임 확정/변경 시 저장하고 현재 진행 중인 판에도 즉시 반영
   const handleConfirmNickname = useCallback(
     (newNickname: string) => {
-      updateEconomy((prev) => ({ ...prev, nickname: newNickname }));
+      const trimmed = newNickname.trim();
+      try {
+        localStorage.setItem(NICKNAME_STORAGE_KEY, trimmed);
+      } catch {
+        // 저장소 쓰기 오류 무시
+      }
+      updateEconomy((prev) => ({ ...prev, nickname: trimmed }));
       setGame((prev) => ({
         ...prev,
-        players: prev.players.map((p, idx) => (idx === 0 ? { ...p, name: newNickname } : p)),
+        players: prev.players.map((p, idx) => (idx === 0 ? { ...p, name: trimmed } : p)),
         events:
           prev.startingTurnIndex === 0 &&
           prev.events.length === 1 &&
           prev.events[0].includes('님이 선입니다')
             ? [
-                `${newNickname}님이 선입니다.${
+                `${trimmed}님이 선입니다.${
                   prev.nagariMultiplier > 1 ? ` (나가리 ${prev.nagariMultiplier}배 적용)` : ''
                 }`,
               ]
@@ -550,12 +579,112 @@ export function App() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {([2, 3] as PlayerCount[]).map((cnt, idx) => {
+              const isSelected = playerCount === cnt;
+              return (
+                <button
+                  key={cnt}
+                  onClick={() => startNewGame(cnt, 0, 1)}
+                  style={{
+                    padding: '9px 16px',
+                    borderRadius: 8,
+                    border: isSelected ? '2px solid #FEF08A' : '2px solid #6EE7B7',
+                    fontWeight: 800,
+                    fontSize: 15,
+                    cursor: 'pointer',
+                    backgroundColor: isSelected ? '#F7CC48' : '#1E7A56',
+                    color: isSelected ? '#111827' : '#FFFFFF',
+                    boxShadow: isSelected
+                      ? '0 2px 10px rgba(247, 204, 72, 0.35)'
+                      : '0 2px 6px rgba(0, 0, 0, 0.25)',
+                    marginRight: idx === 1 ? 4 : 0,
+                  }}
+                >
+                  {cnt}인 새판
+                </button>
+              );
+            })}
+            <button
+              onClick={() => setShowUserGuide(true)}
+              style={{
+                padding: '6px 11px',
+                borderRadius: 6,
+                border: '1px solid #4C8E72',
+                fontWeight: 700,
+                fontSize: 13,
+                cursor: 'pointer',
+                backgroundColor: '#134430',
+                color: '#FFFFFF',
+              }}
+            >
+              사용설명서
+            </button>
+            <button
+              onClick={() => setShowVolunteerModal(true)}
+              style={{
+                padding: '6px 11px',
+                borderRadius: 6,
+                border: '1px solid #4C8E72',
+                fontWeight: 700,
+                fontSize: 13,
+                cursor: 'pointer',
+                backgroundColor: '#134430',
+                color: '#A7F3D0',
+              }}
+            >
+              봉사 기록 ({economy.volunteerLogs.length})
+            </button>
+            <button
+              onClick={() => setShowGradeModal(true)}
+              style={{
+                padding: '6px 11px',
+                borderRadius: 6,
+                border: '1px solid #F7CC48',
+                fontWeight: 700,
+                fontSize: 13,
+                cursor: 'pointer',
+                backgroundColor: '#134430',
+                color: '#F7CC48',
+              }}
+            >
+              등급/보험표
+            </button>
+            <button
+              onClick={() => setShowGuide(true)}
+              style={{
+                padding: '6px 11px',
+                borderRadius: 6,
+                border: '1px solid #4C8E72',
+                fontWeight: 700,
+                fontSize: 13,
+                cursor: 'pointer',
+                backgroundColor: '#134430',
+                color: '#D1FAE5',
+              }}
+            >
+              족보/점수표
+            </button>
+            <button
+              onClick={() => setShowGallery(true)}
+              style={{
+                padding: '6px 11px',
+                borderRadius: 6,
+                border: '1px solid #4C8E72',
+                fontWeight: 700,
+                fontSize: 13,
+                cursor: 'pointer',
+                backgroundColor: '#134430',
+                color: '#FDE68A',
+              }}
+            >
+              패 도감
+            </button>
             <a
               id="archiveHomeLink"
               href="https://homong-app.com/"
               target="_top"
               style={{
-                padding: '6px 12px',
+                padding: '6px 11px',
                 borderRadius: 6,
                 border: '1px solid #4C8E72',
                 fontWeight: 700,
@@ -567,93 +696,6 @@ export function App() {
             >
               ← 아카이브 홈
             </a>
-            <button
-              onClick={() => setShowUserGuide(true)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 6,
-                border: '1px solid #4C8E72',
-                fontWeight: 700,
-                cursor: 'pointer',
-                backgroundColor: '#134430',
-                color: '#FFFFFF',
-              }}
-            >
-              사용설명서
-            </button>
-            <button
-              onClick={() => setShowVolunteerModal(true)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 6,
-                border: '1px solid #4C8E72',
-                fontWeight: 700,
-                cursor: 'pointer',
-                backgroundColor: '#134430',
-                color: '#A7F3D0',
-              }}
-            >
-              봉사 기록 ({economy.volunteerLogs.length})
-            </button>
-            <button
-              onClick={() => setShowGradeModal(true)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 6,
-                border: '1px solid #F7CC48',
-                fontWeight: 700,
-                cursor: 'pointer',
-                backgroundColor: '#134430',
-                color: '#F7CC48',
-              }}
-            >
-              등급/보험표
-            </button>
-            <button
-              onClick={() => setShowGuide(true)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 6,
-                border: '1px solid #4C8E72',
-                fontWeight: 700,
-                cursor: 'pointer',
-                backgroundColor: '#134430',
-                color: '#D1FAE5',
-              }}
-            >
-              족보/점수표
-            </button>
-            <button
-              onClick={() => setShowGallery(true)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 6,
-                border: '1px solid #4C8E72',
-                fontWeight: 700,
-                cursor: 'pointer',
-                backgroundColor: '#134430',
-                color: '#FDE68A',
-              }}
-            >
-              패 도감
-            </button>
-            {([2, 3] as PlayerCount[]).map((cnt) => (
-              <button
-                key={cnt}
-                onClick={() => startNewGame(cnt, 0, 1)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: 6,
-                  border: 'none',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  backgroundColor: playerCount === cnt ? '#F7CC48' : '#26684E',
-                  color: playerCount === cnt ? '#111827' : '#FFFFFF',
-                }}
-              >
-                {cnt}인 새판
-              </button>
-            ))}
           </div>
         </div>
 
