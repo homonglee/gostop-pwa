@@ -3,6 +3,8 @@ import React, { useEffect, useRef, useState } from 'react';
 interface NicknameModalProps {
   initialNickname: string;
   isFirstSetup: boolean;
+  showInstallAction?: boolean;
+  onInstallApp?: () => void;
   onConfirm: (nickname: string) => void;
   onClose?: () => void;
 }
@@ -11,6 +13,8 @@ interface NicknameModalProps {
 export const NicknameModal: React.FC<NicknameModalProps> = ({
   initialNickname,
   isFirstSetup,
+  showInstallAction = false,
+  onInstallApp,
   onConfirm,
   onClose,
 }) => {
@@ -134,6 +138,39 @@ export const NicknameModal: React.FC<NicknameModalProps> = ({
         >
           {isFirstSetup ? '닉네임 설정 후 시작' : '변경 저장'}
         </button>
+
+        {isFirstSetup && showInstallAction && onInstallApp && (
+          <div
+            style={{
+              marginTop: 4,
+              paddingTop: 10,
+              borderTop: '1px solid rgba(76, 142, 114, 0.45)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: 12, color: '#A7F3D0', lineHeight: 1.45 }}>
+              인터넷 없이도 바로 실행하려면 기기에 앱을 설치해 두세요.
+            </div>
+            <button
+              type="button"
+              onClick={onInstallApp}
+              style={{
+                padding: '9px 14px',
+                borderRadius: 8,
+                border: '1px solid #34D399',
+                backgroundColor: '#065F46',
+                color: '#ECFDF5',
+                fontWeight: 800,
+                fontSize: 14,
+                cursor: 'pointer',
+              }}
+            >
+              앱 설치하기 (오프라인 실행)
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );

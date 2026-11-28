@@ -3,6 +3,7 @@ import { CapturedCardsPanel } from './components/CapturedCardsPanel';
 import { CardGalleryModal } from './components/CardGalleryModal';
 import { GradeInsuranceModal } from './components/GradeInsuranceModal';
 import { HwatuCard } from './components/HwatuCard';
+import { InstallGuideModal } from './components/InstallGuideModal';
 import { NicknameModal } from './components/NicknameModal';
 import { ScoreGuideModal } from './components/ScoreGuideModal';
 import { UserGuideModal } from './components/UserGuideModal';
@@ -40,6 +41,17 @@ interface RoundEconomySummary {
   promotedFrom: string | null;
   promotedTo: string | null;
   newInsurances: string[];
+}
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+function isStandaloneApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  return window.matchMedia('(display-mode: standalone)').matches || Boolean(nav.standalone);
 }
 
 const STORAGE_KEY = 'offline_gostop_economy_v1';
@@ -139,6 +151,9 @@ export function App() {
   const [showGradeModal, setShowGradeModal] = useState<boolean>(false);
   const [showVolunteerModal, setShowVolunteerModal] = useState<boolean>(false);
   const [showUserGuide, setShowUserGuide] = useState<boolean>(false);
+  const [showInstallModal, setShowInstallModal] = useState<boolean>(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isAppInstalled, setIsAppInstalled] = useState<boolean>(isStandaloneApp);
   const [editingNickname, setEditingNickname] = useState<boolean>(false);
   const [matchTimeLeftMs, setMatchTimeLeftMs] = useState<number>(MATCH_TIME_LIMIT_MS);
   const [screenMode, setScreenMode] = useState<'playing' | 'lobby'>('playing');
@@ -158,6 +173,48 @@ export function App() {
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  // PWA 설치 프롬프트 및 설치 완료 상태 감지
+  useEffect(() => {
+    const media = window.matchMedia('(display-mode: standalone)');
+    const syncStandalone = () => setIsAppInstalled(isStandaloneApp());
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const handleAppInstalled = () => {
+      setIsAppInstalled(true);
+      setDeferredInstallPrompt(null);
+      setShowInstallModal(false);
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    media.addEventListener('change', syncStandalone);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      media.removeEventListener('change', syncStandalone);
+    };
+  }, []);
+
+  const handleInstallApp = useCallback(async () => {
+    if (deferredInstallPrompt) {
+      try {
+        await deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        setDeferredInstallPrompt(null);
+        if (choice.outcome === 'accepted') {
+          setIsAppInstalled(true);
+          setShowInstallModal(false);
+          return;
+        }
+      } catch {
+        // 직접 프롬프트 실패 시 설치 안내 모달 표시
+      }
+    }
+    setShowInstallModal(true);
+  }, [deferredInstallPrompt]);
 
   const updateEconomy = useCallback((updater: (prev: PlayerEconomy) => PlayerEconomy) => {
     setEconomy((prev) => {
@@ -433,6 +490,12 @@ export function App() {
   // 키보드 단축키 지원 (숫자키 1, 2 / 스페이스바 / Esc)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (showInstallModal) {
+        if (e.key === 'Escape') {
+          setShowInstallModal(false);
+        }
+        return;
+      }
       if (isNicknameModalOpen) {
         if (e.key === 'Escape' && !isFirstNicknameSetup) {
           setEditingNickname(false);
@@ -488,6 +551,7 @@ export function App() {
     showGradeModal,
     showVolunteerModal,
     showUserGuide,
+    showInstallModal,
     isNicknameModalOpen,
     isFirstNicknameSetup,
   ]);
@@ -679,6 +743,23 @@ export function App() {
             >
               패 도감
             </button>
+            {!isAppInstalled && (
+              <button
+                onClick={handleInstallApp}
+                style={{
+                  padding: '6px 11px',
+                  borderRadius: 6,
+                  border: '1px solid #34D399',
+                  fontWeight: 800,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                  backgroundColor: '#065F46',
+                  color: '#ECFDF5',
+                }}
+              >
+                앱 설치하기
+              </button>
+            )}
             <a
               id="archiveHomeLink"
               href="https://homong-app.com/"
@@ -1465,6 +1546,19 @@ export function App() {
                   오링 무료충전 (+{formatWon(FREE_RECHARGE_AMOUNT)})
                 </button>
               )}
+              {!isAppInstalled && (
+                <button
+                  onClick={handleInstallApp}
+                  style={{
+                    ...secondaryBtnStyle,
+                    border: '1px solid #34D399',
+                    backgroundColor: '#065F46',
+                    color: '#ECFDF5',
+                  }}
+                >
+                  앱 설치하기
+                </button>
+              )}
               <a
                 href="https://homong-app.com/"
                 target="_top"
@@ -1510,8 +1604,17 @@ export function App() {
         <NicknameModal
           initialNickname={economy.nickname}
           isFirstSetup={isFirstNicknameSetup}
+          showInstallAction={!isAppInstalled}
+          onInstallApp={handleInstallApp}
           onConfirm={handleConfirmNickname}
           onClose={() => setEditingNickname(false)}
+        />
+      )}
+      {showInstallModal && (
+        <InstallGuideModal
+          canDirectPrompt={Boolean(deferredInstallPrompt)}
+          onTriggerPrompt={handleInstallApp}
+          onClose={() => setShowInstallModal(false)}
         />
       )}
     </div>
